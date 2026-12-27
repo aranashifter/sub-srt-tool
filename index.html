@@ -1,0 +1,71 @@
+<!doctype html><html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1"><title>Sub SRT Tool</title>
+<style>
+:root{--bg:#16202e;--panel:#1f2c3f;--line:#34465f;--text:#eef2f7;--dim:#9fb0c6;--sub:#ffd84d}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.5 "Hind Siliguri","Segoe UI",sans-serif}
+header{padding:18px 24px;display:flex;justify-content:space-between;align-items:center;border-bottom:1px solid var(--line)}
+h1{margin:0;font-size:22px}main{display:grid;grid-template-columns:1.4fr 1fr;gap:20px;padding:20px 24px}
+@media(max-width:800px){main{grid-template-columns:1fr}}
+section{background:var(--panel);border-radius:10px;padding:16px;min-width:0}
+input,select,button{font:inherit;color:inherit;background:var(--bg);border:1px solid var(--line);border-radius:6px;padding:8px 10px}
+button{cursor:pointer}:focus-visible{outline:2px solid var(--sub)}
+.primary{background:var(--sub);color:#16202e;border:0;font-weight:700}button:disabled{opacity:.4;cursor:default}
+.row{display:flex;gap:8px;margin-bottom:10px}.row input{flex:1;min-width:0}
+#list{max-height:65vh;overflow:auto}
+#list button{display:flex;justify-content:space-between;gap:12px;width:100%;text-align:left;border:0;border-bottom:1px solid var(--line);border-radius:0;background:none}
+#list span:first-child{overflow-wrap:anywhere}#list span:last-child{color:var(--dim);white-space:nowrap}
+#list .video span:first-child{color:var(--sub)}
+label{display:block;margin:10px 0 4px;color:var(--dim)}select{width:100%}
+.screen{background:#000;border-radius:8px;min-height:110px;display:flex;align-items:flex-end;justify-content:center;padding:14px;margin:14px 0;text-align:center;color:var(--sub);font-size:18px}
+progress{width:100%;height:10px;accent-color:var(--sub)}#files{overflow-wrap:anywhere;color:var(--dim)}
+</style></head><body>
+<header><h1>Sub SRT Tool</h1><span id="gpu"></span></header>
+<main>
+<section>
+ <div class="row"><button id="home">Drives</button><button id="up">Up</button>
+ <input id="path" placeholder="Folder path paste kore Enter din" aria-label="Folder path"></div>
+ <div id="list"></div>
+</section>
+<section>
+ <strong id="file">Bam pash theke ekta video select korun</strong>
+ <label for="track">Audio track</label><select id="track"></select>
+ <label for="language">Video te kon bhasha bola hocche</label>
+ <select id="language"><option value="">Auto detect</option><option value="bn">Bangla</option><option value="en">English</option><option value="hi">Hindi</option><option value="ur">Urdu</option><option value="ar">Arabic</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="zh">Chinese</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="ru">Russian</option><option value="tr">Turkish</option></select>
+ <label for="mode">Ki subtitle chai</label>
+ <select id="mode"><option value="original">Original bhasha</option><option value="english">English translation</option><option value="both">Duitai (2 ta file)</option></select>
+ <label for="model">Model</label>
+ <select id="model"><option value="large-v3">large-v3 (shobcheye accurate)</option><option value="large-v3-turbo">large-v3-turbo (fast)</option><option value="medium">medium (kom memory)</option></select>
+ <label for="device">Device</label>
+ <select id="device"><option value="cuda">NVIDIA GPU</option><option value="cpu">CPU (slow)</option></select>
+ <div class="row" style="margin-top:14px"><button class="primary" id="go" disabled>Create subtitles</button><button id="stop">Stop</button></div>
+ <div class="screen" id="preview">Subtitle ekhane dekha jabe</div>
+ <progress id="bar" max="100" value="0"></progress>
+ <div id="msg" role="status"></div><div id="files"></div>
+</section>
+</main>
+<script>
+const $=id=>document.getElementById(id);let video="",parent="",running=false;
+const size=n=>{if(n==null)return"Folder";const u=["B","KB","MB","GB","TB"];let i=0;while(n>=1024&&i<4){n/=1024;i++}return n.toFixed(i?1:0)+" "+u[i]};
+async function api(u,body){const r=await fetch(u,body&&{method:"POST",headers:{"X-App":"1"},body:JSON.stringify(body)});const d=await r.json();if(!r.ok)throw Error(d.error||r.status);return d}
+const fail=e=>$("msg").textContent=e.message;
+const enc=encodeURIComponent;
+async function open_(p){try{const d=await api("/api/list?path="+enc(p));parent=d.parent;$("path").value=d.path;$("list").replaceChildren(...d.items.map(i=>{
+ const b=document.createElement("button"),v=/\.(mp4|mkv|avi|mov|webm|m4v|ts|m2ts|wmv|flv|mpg|mpeg|mxf|vob|mp3|wav|m4a|aac|flac|ogg|opus)$/i.test(i.name);
+ for(const t of[i.name,size(i.size)]){const s=document.createElement("span");s.textContent=t;b.append(s)}
+ if(v)b.className="video";b.onclick=()=>i.dir?open_(i.path):pick(i);return b}))}catch(e){fail(e)}}
+async function pick(i){video="";$("go").disabled=true;$("file").textContent="Reading "+i.name;try{const d=await api("/api/probe?path="+enc(i.path));
+ $("track").replaceChildren(...d.tracks.map(t=>new Option(`Track ${t.index+1}: ${t.lang} ${t.title} (${t.codec}, ${t.channels} ch)`,t.index)));
+ if(!d.tracks.length)throw Error("Ei file e kono audio nei");
+ video=i.path;$("file").textContent=`${i.name} (${size(d.size)}, ${Math.round(d.duration/60)} min)`;$("go").disabled=running}catch(e){$("file").textContent=i.name;fail(e)}}
+$("home").onclick=()=>open_("");$("up").onclick=()=>open_(parent);
+$("path").onkeydown=e=>{if(e.key=="Enter")open_($("path").value.replace(/"/g,""))};
+$("go").onclick=()=>{const o={path:video};for(const k of["track","language","mode","model","device"])o[k]=$(k).value;$("go").disabled=true;api("/api/start",o).catch(fail)};
+$("stop").onclick=()=>api("/api/cancel",{}).catch(fail);
+let first=true;
+async function poll(){try{const s=await api("/api/status");running=s.state=="running";
+ if(first){first=false;if(!s.gpu)$("device").value="cpu"}
+ $("gpu").textContent=s.gpu?"GPU ready":"GPU pawa jayni";$("go").disabled=running||!video;$("stop").disabled=!running;
+ if(s.state!="idle"){$("bar").value=s.percent;$("msg").textContent=`${s.message} (${s.percent}%)`;$("preview").textContent=s.preview;$("files").textContent=s.files.join("\n")}
+}catch{$("msg").textContent="Tool bondho. START.bat abar chalan."}setTimeout(poll,1000)}
+open_("");poll();
+</script></body></html>
