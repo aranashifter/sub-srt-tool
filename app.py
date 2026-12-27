@@ -13,8 +13,12 @@ for lib in ("cublas", "cudnn"):
         os.add_dll_directory(str(d))
         os.environ["PATH"] = f"{d}{os.pathsep}{os.environ['PATH']}"
 
+os.environ["HF_HUB_DISABLE_XET"] = "1"   # plain download: resumable, progress visible
+
 import av, ctranslate2, numpy as np
 from faster_whisper import WhisperModel
+from faster_whisper.utils import _MODELS, download_model
+from huggingface_hub import HfApi
 
 SR, CHUNK = 16000, 600          # 10 minute pieces keep RAM flat for any file size
 job = {"state": "idle", "percent": 0, "message": "", "files": [], "preview": ""}
@@ -164,12 +168,67 @@ def open_output(video, lang):
             if folder == ROOT / "output":
                 raise
 
+def clock(seconds):
+    m, s = divmod(int(seconds), 60)
+    h, m = divmod(m, 60)
+    return f"{h}:{m:02}:{s:02}"
+
+def fetch_model(name):
+    """Download the model if needed, reporting percent, speed and time left."""
+    root = ROOT / "models"
+    try:
+        path = download_model(name, cache_dir=str(root), local_files_only=True)
+        if all(os.path.exists(os.path.join(path, f)) for f in ("model.bin", "config.json", "tokenizer.json")):
+            return path
+    except Exception:
+        pass
+    repo, total = _MODELS[name], 0
+    try:
+        total = sum(s.size or 0 for s in HfApi().model_info(repo, files_metadata=True).siblings
+                    if s.rfilename.startswith(("model.bin", "config.json", "preprocessor", "tokenizer", "vocabulary")))
+    except Exception:
+        pass
+    blobs = root / ("models--" + repo.replace("/", "--")) / "blobs"
+    finished = threading.Event()
+
+    def size():
+        try:
+            return sum(f.stat().st_size for f in blobs.iterdir())
+        except OSError:
+            return 0
+
+    def watch():
+        first, began = size(), time.time()
+        while not finished.wait(1):
+            done = size()
+            speed = (done - first) / (time.time() - began)
+            text = f"{done / 1e9:.2f} GB nemeche"
+            if total:
+                job["percent"] = min(99, round(done / total * 100, 1))
+                text = f"{done / 1e9:.2f} / {total / 1e9:.2f} GB, baki {max(total - done, 0) / 1e9:.2f} GB"
+            if speed > 0:
+                text += f"\n{speed / 1e6:.1f} MB/s"
+                if total:
+                    text += f", ar {clock(max(total - done, 0) / speed)} lagbe"
+            job["detail"] = text
+
+    job["message"] = f"Step 1/2: {name} model download"
+    watcher = threading.Thread(target=watch, daemon=True)
+    watcher.start()
+    try:
+        return download_model(name, cache_dir=str(root))
+    finally:
+        finished.set()
+        watcher.join()
+        job.update(percent=0, detail="")
+
 def get_model(name, device):
     if loaded[0] != (name, device):
         loaded[0], loaded[1] = None, None
         compute = "int8_float16" if device == "cuda" else "int8"
-        loaded[1] = WhisperModel(name, device=device, compute_type=compute,
-                                 download_root=str(ROOT / "models"))
+        path = fetch_model(name)
+        job["message"] = "Model memory te load hocche"
+        loaded[1] = WhisperModel(path, device=device, compute_type=compute)
         loaded[0] = (name, device)
     return loaded[1]
 
@@ -182,9 +241,12 @@ def run(o):
         mode, name = o["mode"], o["model"]
         if mode != "original" and name == "large-v3-turbo":
             name = "large-v3"       # turbo is weak at translation
-        job["message"] = f"Loading {name} (first time download hobe)"
         model = get_model(name, o["device"])
         language = o["language"] or None
+        if cancel.is_set():
+            return
+        began = time.time()
+        job["message"] = "Audio porchi"
         for offset, audio in audio_chunks(str(video), int(o["track"])):
             tasks = {"original": ["transcribe"], "english": ["translate"], "both": ["transcribe", "translate"]}[mode]
             for k, task in enumerate(tasks):
@@ -211,6 +273,11 @@ def run(o):
                     if duration:
                         done = offset + (k + seg.end / (len(audio) / SR)) / len(tasks) * len(audio) / SR
                         job["percent"] = min(99, round(done / duration * 100, 1))
+                        spent = time.time() - began
+                        if done > 0 and spent > 0:
+                            job["detail"] = (f"Video {clock(done)} / {clock(duration)} sesh\n"
+                                f"Speed {done / spent:.1f}x, somoy geche {clock(spent)}, "
+                                f"baki praye {clock(max(duration - done, 0) * spent / done)}")
         ok = not cancel.is_set()
     except Exception as e:
         job.update(state="error", message=f"{type(e).__name__}: {e}")
@@ -275,7 +342,7 @@ class Handler(BaseHTTPRequestHandler):
                 if job["state"] == "running":
                     return self.send({"error": "Arekta kaj cholche"}, 409)
                 cancel.clear()
-                job.update(state="running", percent=0, message="Starting", files=[], preview="")
+                job.update(state="running", percent=0, message="Starting", files=[], preview="", detail="")
                 threading.Thread(target=run, args=(data,), daemon=True).start()
         self.send({})
 

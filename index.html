@@ -17,7 +17,7 @@ button{cursor:pointer}:focus-visible{outline:2px solid var(--sub)}
 #list .video span:first-child{color:var(--sub)}
 label{display:block;margin:10px 0 4px;color:var(--dim)}select{width:100%}
 .screen{background:#000;border-radius:8px;min-height:110px;display:flex;align-items:flex-end;justify-content:center;padding:14px;margin:14px 0;text-align:center;color:var(--sub);font-size:18px}
-progress{width:100%;height:10px;accent-color:var(--sub)}#files{overflow-wrap:anywhere;color:var(--dim)}
+progress{width:100%;height:10px;accent-color:var(--sub)}#msg{white-space:pre-line;font-size:16px;margin:8px 0}#files{overflow-wrap:anywhere;color:var(--dim)}
 </style></head><body>
 <header><h1>Sub SRT Tool</h1><span id="gpu"></span></header>
 <main>
@@ -65,7 +65,7 @@ let first=true;
 async function poll(){try{const s=await api("/api/status");running=s.state=="running";
  if(first){first=false;if(!s.gpu)$("device").value="cpu"}
  $("gpu").textContent=s.gpu?"GPU ready":"GPU pawa jayni";$("go").disabled=running||!video;$("stop").disabled=!running;
- if(s.state!="idle"){$("bar").value=s.percent;$("msg").textContent=`${s.message} (${s.percent}%)`;$("preview").textContent=s.preview;$("files").textContent=s.files.join("\n")}
+ if(s.state!="idle"){$("bar").value=s.percent;$("msg").textContent=`${s.message} (${s.percent}%)\n${s.detail||""}`;document.title=running?`${s.percent}% Sub SRT`:s.state=="done"?"Done! Sub SRT":"Sub SRT Tool";$("preview").textContent=s.preview;$("files").textContent=s.files.join("\n")}
 }catch{$("msg").textContent="Tool bondho. START.bat abar chalan."}setTimeout(poll,1000)}
 addEventListener("dragover",e=>{e.preventDefault();document.body.style.outline="3px dashed var(--sub)"});
 addEventListener("dragleave",e=>{if(!e.relatedTarget)document.body.style.outline=""});
