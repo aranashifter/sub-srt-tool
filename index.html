@@ -23,11 +23,11 @@ progress{width:100%;height:10px;accent-color:var(--sub)}#files{overflow-wrap:any
 <main>
 <section>
  <div class="row"><button id="home">Drives</button><button id="up">Up</button>
- <input id="path" placeholder="Folder path paste kore Enter din" aria-label="Folder path"></div>
+ <input id="path" placeholder="Folder ba video path paste kore Enter din" aria-label="Folder path"></div>
  <div id="list"></div>
 </section>
 <section>
- <strong id="file">Bam pash theke ekta video select korun</strong>
+ <strong id="file">Video ekhane drag kore charun, ba bam pash theke select korun</strong>
  <label for="track">Audio track</label><select id="track"></select>
  <label for="language">Video te kon bhasha bola hocche</label>
  <select id="language"><option value="">Auto detect</option><option value="bn">Bangla</option><option value="en">English</option><option value="hi">Hindi</option><option value="ur">Urdu</option><option value="ar">Arabic</option><option value="ja">Japanese</option><option value="ko">Korean</option><option value="zh">Chinese</option><option value="es">Spanish</option><option value="fr">French</option><option value="de">German</option><option value="ru">Russian</option><option value="tr">Turkish</option></select>
@@ -56,9 +56,9 @@ async function open_(p){try{const d=await api("/api/list?path="+enc(p));parent=d
 async function pick(i){video="";$("go").disabled=true;$("file").textContent="Reading "+i.name;try{const d=await api("/api/probe?path="+enc(i.path));
  $("track").replaceChildren(...d.tracks.map(t=>new Option(`Track ${t.index+1}: ${t.lang} ${t.title} (${t.codec}, ${t.channels} ch)`,t.index)));
  if(!d.tracks.length)throw Error("Ei file e kono audio nei");
- video=i.path;$("file").textContent=`${i.name} (${size(d.size)}, ${Math.round(d.duration/60)} min)`;$("go").disabled=running}catch(e){$("file").textContent=i.name;fail(e)}}
+ video=i.path;$("file").textContent=`${i.name} (${size(d.size)}, ${Math.round(d.duration/60)} min) ${i.path}`;$("go").disabled=running}catch(e){$("file").textContent=i.name;fail(e)}}
 $("home").onclick=()=>open_("");$("up").onclick=()=>open_(parent);
-$("path").onkeydown=e=>{if(e.key=="Enter")open_($("path").value.replace(/"/g,""))};
+$("path").onkeydown=e=>{if(e.key=="Enter"){const p=$("path").value.replace(/"/g,"").trim();/\.(mp4|mkv|avi|mov|webm|m4v|ts|m2ts|wmv|flv|mpg|mpeg|mxf|vob|mp3|wav|m4a|aac|flac|ogg|opus)$/i.test(p)?pick({name:p.split(/[\\/]/).pop(),path:p}):open_(p)}};
 $("go").onclick=()=>{const o={path:video};for(const k of["track","language","mode","model","device"])o[k]=$(k).value;$("go").disabled=true;api("/api/start",o).catch(fail)};
 $("stop").onclick=()=>api("/api/cancel",{}).catch(fail);
 let first=true;
@@ -67,5 +67,12 @@ async function poll(){try{const s=await api("/api/status");running=s.state=="run
  $("gpu").textContent=s.gpu?"GPU ready":"GPU pawa jayni";$("go").disabled=running||!video;$("stop").disabled=!running;
  if(s.state!="idle"){$("bar").value=s.percent;$("msg").textContent=`${s.message} (${s.percent}%)`;$("preview").textContent=s.preview;$("files").textContent=s.files.join("\n")}
 }catch{$("msg").textContent="Tool bondho. START.bat abar chalan."}setTimeout(poll,1000)}
+addEventListener("dragover",e=>{e.preventDefault();document.body.style.outline="3px dashed var(--sub)"});
+addEventListener("dragleave",e=>{if(!e.relatedTarget)document.body.style.outline=""});
+addEventListener("drop",async e=>{e.preventDefault();document.body.style.outline="";const f=e.dataTransfer.files[0];if(!f)return;
+ video="";$("go").disabled=true;$("file").textContent=`PC te khujchi: ${f.name} ...`;
+ try{const d=await api(`/api/find?name=${enc(f.name)}&size=${f.size}&mtime=${f.lastModified}&dir=${enc($("path").value)}`);
+  if(!d.path)throw Error();pick({name:f.name,path:d.path})}
+ catch{$("file").textContent="File ta khuje pawa jayni. Bam pash theke select korun ba full path paste korun."}});
 open_("");poll();
 </script></body></html>

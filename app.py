@@ -41,6 +41,35 @@ def listing(path):
     items.sort(key=lambda i: (not i["dir"], i["name"].lower()))
     return {"path": str(p), "parent": "" if p.parent == p else str(p.parent), "items": items}
 
+def find_file(name, size, mtime, current):
+    """Browsers hide a dropped file's path, so look it up on disk by name, size and date."""
+    if Path(name).name != name:
+        return ""
+    home = Path.home()
+    drives = [i["path"] for i in listing("")["items"] if i["path"] != str(home)]
+    drives.sort(key=lambda d: d.upper().startswith("C:"))
+    roots = [current] + [str(home / d) for d in ("Desktop", "Downloads", "Videos")] + [str(home)] + drives
+    skip = {"windows", "$recycle.bin", "system volume information", "appdata", "node_modules"}
+    seen, end = set(), time.time() + 180
+    for root in filter(None, roots):
+        for folder, dirs, _ in os.walk(root):
+            if time.time() > end:
+                return ""
+            key = os.path.normcase(folder)
+            if key in seen:
+                dirs.clear()
+                continue
+            seen.add(key)
+            dirs[:] = [d for d in dirs if d.lower() not in skip]
+            path = os.path.join(folder, name)
+            try:
+                st = os.stat(path)
+                if st.st_size == size and abs(st.st_mtime * 1000 - mtime) < 2000:
+                    return path
+            except OSError:
+                pass
+    return ""
+
 def probe(path):
     with av.open(path) as c:
         tracks = []
@@ -224,6 +253,9 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send((ROOT / "index.html").read_bytes(), kind="text/html; charset=utf-8")
             if u.path == "/api/list":
                 return self.send(listing(q))
+            if u.path == "/api/find":
+                a = {k: v[0] for k, v in parse_qs(u.query).items()}
+                return self.send({"path": find_file(a["name"], int(a["size"]), int(a["mtime"]), a.get("dir", ""))})
             if u.path == "/api/probe":
                 return self.send(probe(q))
             if u.path == "/api/status":
