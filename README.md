@@ -11,11 +11,17 @@ Make accurate `.srt` subtitles from any video, on your own PC. Powered by [faste
 
 ## 💻 Requirements
 - Windows 10 or 11
-- [Git](https://git-scm.com/download/win)
 - NVIDIA GPU with an up to date driver (built for RTX 4050 6 GB; CPU mode also available)
 - Internet for the first run, and several GB of free space
 
 ## 🚀 Install
+**One line, no Git needed.** Open `cmd` in the folder you want and run:
+
+```
+powershell -c "irm https://raw.githubusercontent.com/aranashifter/sub-srt-tool/main/install.ps1 | iex"
+```
+
+**Or with Git:**
 Open `cmd` in any folder and run:
 
 ```
